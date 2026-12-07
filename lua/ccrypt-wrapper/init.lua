@@ -3,6 +3,8 @@ local M = {}
 -- Name of the environment variable used to hand the key to ccrypt (`ccrypt -E`).
 -- This keeps the password off the command line (visible in `ps`) and off disk.
 local KEY_ENV = "CCRYPT_WRAPPER_KEY"
+-- Second key for keychange mode (`ccrypt -x -F`), passed the same way.
+local NEW_KEY_ENV = "CCRYPT_WRAPPER_NEW_KEY"
 
 local function notify(msg, level)
     vim.notify("ccrypt-wrapper: " .. msg, level or vim.log.levels.INFO)
@@ -34,28 +36,55 @@ local function ask_password(prompt)
 end
 
 -- Prompt for a password twice. Returns nil if aborted or the entries differ.
-local function ask_new_password()
-    local password = ask_password("Enter encryption password: ")
+-- label: used in the prompts (e.g. "encryption password").
+-- action: used in the error messages (e.g. "Encryption").
+local function ask_new_password(label, action)
+    local password = ask_password("Enter " .. label .. ": ")
     if not password then
-        err("Encryption aborted: No password provided.")
+        err(action .. " aborted: No password provided.")
         return nil
     end
-    local repeated = ask_password("Repeat encryption password: ")
+    local repeated = ask_password("Repeat " .. label .. ": ")
     if password ~= repeated then
-        err("Encryption aborted: Passwords do not match.")
+        err(action .. " aborted: Passwords do not match.")
         return nil
     end
     return password
 end
 
+-- Prompt for the current password and the new password (twice).
+-- Returns current_password, new_password, or nil if aborted.
+local function ask_keychange_passwords()
+    local current_password = ask_password("Enter current password: ")
+    if not current_password then
+        err("Key change aborted: No password provided.")
+        return nil
+    end
+    local new_password = ask_new_password("new password", "Key change")
+    if not new_password then
+        return nil
+    end
+    if new_password == current_password then
+        err("Key change aborted: New password is identical to the current password.")
+        return nil
+    end
+    return current_password, new_password
+end
+
 -- Run ccrypt with the key passed via environment variable.
+-- new_password is only used in keychange mode (`-x`) and is passed via `-F`.
 -- Returns the vim.SystemCompleted result ({ code, stdout, stderr }).
-local function run_ccrypt(args, password, stdin)
+local function run_ccrypt(args, password, stdin, new_password)
     -- Options must come before any "--" in args.
     local cmd = { "ccrypt", "-E", KEY_ENV }
+    local env = { [KEY_ENV] = password }
+    if new_password then
+        vim.list_extend(cmd, { "-F", NEW_KEY_ENV })
+        env[NEW_KEY_ENV] = new_password
+    end
     vim.list_extend(cmd, args)
     return vim.system(cmd, {
-        env = { [KEY_ENV] = password },
+        env = env,
         stdin = stdin or false,
         text = false,
     }):wait()
@@ -164,7 +193,7 @@ M.encrypt_buffer = function()
         return
     end
 
-    local password = ask_new_password()
+    local password = ask_new_password("encryption password", "Encryption")
     if not password then
         return
     end
@@ -212,6 +241,38 @@ M.decrypt_buffer = function()
     notify("Buffer decrypted.")
 end
 
+-- Change the key of the encrypted content of the current buffer in place.
+M.keychange_buffer = function()
+    if not check_requirements() then
+        return
+    end
+    local buf = vim.api.nvim_get_current_buf()
+    if not vim.bo[buf].modifiable then
+        err("Key change aborted: Buffer is not modifiable.")
+        return
+    end
+
+    local data = get_buffer_bytes(buf)
+    if data == "" then
+        err("Key change aborted: Buffer is empty.")
+        return
+    end
+
+    local current_password, new_password = ask_keychange_passwords()
+    if not current_password then
+        return
+    end
+
+    local result = run_ccrypt({ "-x" }, current_password, data, new_password)
+    if result.code ~= 0 or not result.stdout or result.stdout == "" then
+        err("Key change failed: " .. ccrypt_error(result))
+        return
+    end
+
+    set_buffer_bytes(buf, result.stdout, true, false)
+    notify("Key changed. Write the buffer to save the re-encrypted content.")
+end
+
 -- Open `path` in the current window and wipe the previous buffer, so that no
 -- stale copy (e.g. the plaintext after encrypting) stays in memory.
 local function replace_buffer(old_buf, path, binary)
@@ -249,7 +310,7 @@ M.encrypt_file = function()
         return
     end
 
-    local password = ask_new_password()
+    local password = ask_new_password("encryption password", "Encryption")
     if not password then
         return
     end
@@ -329,6 +390,44 @@ M.decrypt_file = function()
     notify("Decrypted successfully: " .. decrypted_path)
 end
 
+-- Change the key of the current `.cpt` file on disk and reload it.
+M.keychange_file = function()
+    if not check_requirements() then
+        return
+    end
+    local buf = vim.api.nvim_get_current_buf()
+    local encrypted_path = vim.api.nvim_buf_get_name(buf)
+    if vim.bo[buf].buftype ~= "" or not encrypted_path:match("%.cpt$") then
+        err("Key change aborted: File is not a .cpt encrypted file.")
+        return
+    end
+    if vim.bo[buf].modified then
+        -- The file on disk is re-encrypted; unsaved changes would be lost.
+        err("Key change aborted: Buffer has unsaved changes. Save it or reload it with :e! first.")
+        return
+    end
+    if vim.uv.fs_stat(encrypted_path) == nil then
+        err("Key change aborted: File '" .. encrypted_path .. "' does not exist.")
+        return
+    end
+
+    local current_password, new_password = ask_keychange_passwords()
+    if not current_password then
+        return
+    end
+
+    -- ccrypt re-encrypts in place; on a wrong key the file stays unchanged.
+    local result = run_ccrypt({ "-x", "--", encrypted_path }, current_password, nil, new_password)
+    if result.code ~= 0 then
+        err("Key change failed: " .. ccrypt_error(result))
+        return
+    end
+
+    -- Reload the re-encrypted file in binary mode.
+    replace_buffer(buf, encrypted_path, true)
+    notify("Key changed successfully: " .. encrypted_path)
+end
+
 -- Setup function to define the user commands.
 M.setup = function(_)
     local cmd = vim.api.nvim_create_user_command
@@ -336,6 +435,8 @@ M.setup = function(_)
     cmd("Decrypt", M.decrypt_buffer, { desc = "Decrypt the buffer content with ccrypt" })
     cmd("EncryptFile", M.encrypt_file, { desc = "Encrypt the current file to <file>.cpt with ccrypt" })
     cmd("DecryptFile", M.decrypt_file, { desc = "Decrypt the current .cpt file with ccrypt" })
+    cmd("Keychange", M.keychange_buffer, { desc = "Change the key of the encrypted buffer content with ccrypt" })
+    cmd("KeychangeFile", M.keychange_file, { desc = "Change the key of the current .cpt file with ccrypt" })
 end
 
 return M
