@@ -7,7 +7,8 @@ Table of Contents                      *ccrypt-wrapper.nvim-table-of-contents*
 2. Prerequisites                           |ccrypt-wrapper.nvim-prerequisites|
 3. Installation                             |ccrypt-wrapper.nvim-installation|
 4. Usage                                           |ccrypt-wrapper.nvim-usage|
-5. Links                                           |ccrypt-wrapper.nvim-links|
+5. Tests                                           |ccrypt-wrapper.nvim-tests|
+6. Links                                           |ccrypt-wrapper.nvim-links|
 
 ==============================================================================
 1. ccrypt-wrapper.nvim               *ccrypt-wrapper.nvim-ccrypt-wrapper.nvim*
@@ -61,6 +62,10 @@ encrypting and decrypting the buffer.
 The commands `:EncryptFile` and `:DecryptFile` call `ccrypt` to encrypt and
 decrypting whole file.
 
+The commands `:Keychange` and `:KeychangeFile` call `ccrypt --keychange` to
+change the password of encrypted buffer content or of a whole `.cpt` file,
+without the plaintext appearing in the buffer.
+
 
 ENCRYPT                                                             *:Encrypt*
 
@@ -104,6 +109,37 @@ buffer).
 5. Opens the decrypted file and wipes the encrypted buffer.
 
 
+KEYCHANGE                                                         *:Keychange*
+
+Changes the password of the encrypted buffer content in place using
+`ccrypt --keychange`.
+
+1. Prompts for the current password, then for the new password (asked
+twice). The new password must differ from the current one.
+2. Re-encrypts the buffer content with the new password. If the current
+password is wrong, the buffer stays unchanged.
+3. Switches the buffer to 'binary' mode. Write the buffer with `:w` to save
+the re-encrypted content.
+
+Both passwords are passed to `ccrypt` through environment variables
+(`ccrypt -E` and `ccrypt -F`).
+
+
+KEYCHANGEFILE                                                 *:KeychangeFile*
+
+Changes the password of the currently open `.cpt` file on disk using
+`ccrypt --keychange`.
+
+1. Validates that the current file has a `.cpt` extension, exists, and that
+the buffer has no unsaved changes (the file on disk is re-encrypted, not
+the buffer).
+2. Prompts for the current password, then for the new password (asked
+twice). The new password must differ from the current one.
+3. Uses `ccrypt` to re-encrypt the file in place. If the current password is
+wrong, the file stays unchanged.
+4. Reloads the re-encrypted file in 'binary' mode.
+
+
 CCRYPT ~
 
 If you have not installed `ccrypt`, you will receive this error message when
@@ -114,7 +150,35 @@ you call up the above functions:
 <
 
 ==============================================================================
-5. Links                                           *ccrypt-wrapper.nvim-links*
+5. Tests                                           *ccrypt-wrapper.nvim-tests*
+
+The tests cover all commands, need `ccrypt` in your path and run headless
+from the repository root. They use no extra test framework; password prompts
+and confirmations are replaced by test doubles.
+
+>sh
+    # all tests
+    nvim --headless -u NONE -l tests/run.lua
+    # a single test file
+    nvim --headless -u NONE -l tests/run.lua tests/buffer_test.lua
+<
+
+- `tests/buffer_test.lua`: `:Encrypt`, `:Decrypt`
+- `tests/file_test.lua`: `:EncryptFile`, `:DecryptFile`
+- `tests/keychange_test.lua`: `:Keychange`, `:KeychangeFile`
+- `tests/setup_test.lua`: `setup()`, missing `ccrypt`
+- `tests/helpers.lua`: shared test doubles and fixtures
+
+Lua code is formatted with StyLua <https://github.com/JohnnyMorganz/StyLua>
+using the settings in `.stylua.toml`:
+
+>sh
+    stylua lua tests          # format
+    stylua --check lua tests  # check only
+<
+
+==============================================================================
+6. Links                                           *ccrypt-wrapper.nvim-links*
 
 1. *alt text*: doc/images/ccrypt-wrapper.gif
 
