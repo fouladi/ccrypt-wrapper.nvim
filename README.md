@@ -32,6 +32,18 @@ Install the plugin with your package manager:
 }
 ```
 
+Optionally, load the plugin only when one of its commands is first used.
+`opts = {}` calls `setup({})` automatically. Keep the `cmd` list in sync
+with the plugin's commands:
+
+```lua
+{
+    "fouladi/ccrypt-wrapper.nvim",
+    cmd = { "Encrypt", "Decrypt", "EncryptFile", "DecryptFile", "Keychange", "KeychangeFile", "Unixcrypt" },
+    opts = {},
+}
+```
+
 # Usage
 
 After setup, the following commands will be automatically applied.
