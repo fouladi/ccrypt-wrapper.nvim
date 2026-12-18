@@ -107,6 +107,12 @@ function M.decrypt_bytes(ciphertext, password)
     return ccrypt({ "-d" }, password, ciphertext)
 end
 
+-- The Unix crypt(1) cipher is self-inverse, so `ccrypt -u` also creates
+-- unix crypt ciphertext from plaintext.
+function M.unixcrypt_bytes(plaintext, password)
+    return ccrypt({ "-u" }, password, plaintext).stdout
+end
+
 function M.read_file(path)
     local handle = assert(io.open(path, "rb"))
     local content = handle:read("*a")

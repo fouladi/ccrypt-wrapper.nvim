@@ -48,6 +48,9 @@ The commands `:Keychange` and `:KeychangeFile` call `ccrypt --keychange`
 to change the password of encrypted buffer content or of a whole `.cpt`
 file, without the plaintext appearing in the buffer.
 
+The command `:Unixcrypt` calls `ccrypt --unixcrypt` to decrypt buffer
+content that was encrypted with the old Unix `crypt(1)` tool.
+
 #### Encrypt
 
 Encrypts the buffer content in place using `ccrypt` with a password
@@ -115,6 +118,24 @@ Changes the password of the currently open `.cpt` file on disk using
    is wrong, the file stays unchanged.
 4. Reloads the re-encrypted file in `binary` mode.
 
+#### Unixcrypt
+
+Decrypts buffer content encrypted with the old Unix `crypt(1)` tool in
+place using `ccrypt --unixcrypt`. The `crypt(1)` cipher is insecure and
+broken; this command exists only to recover old files. `ccrypt` cannot
+encrypt in this format, so there is no matching encrypt command.
+
+1. Prompts the user to enter the decryption password.
+2. Replaces the buffer content with the decrypted text.
+3. Write the buffer with `:w` to save the plaintext.
+
+The `crypt(1)` format cannot detect a wrong password. A wrong password
+does not produce an error; the buffer then contains garbled text. The undo
+history is kept, so `u` restores the encrypted content.
+
+Open the encrypted file in binary mode (`:e ++bin <file>`) so that Neovim
+does not change any bytes when reading it.
+
 ### ccrypt
 
 If you have not installed `ccrypt`, you will receive this error message
@@ -142,6 +163,7 @@ nvim --headless -u NONE -l tests/run.lua tests/buffer_test.lua
 | `tests/buffer_test.lua`     | `:Encrypt`, `:Decrypt`                |
 | `tests/file_test.lua`       | `:EncryptFile`, `:DecryptFile`        |
 | `tests/keychange_test.lua`  | `:Keychange`, `:KeychangeFile`        |
+| `tests/unixcrypt_test.lua`  | `:Unixcrypt`                          |
 | `tests/setup_test.lua`      | `setup()`, missing `ccrypt`           |
 | `tests/helpers.lua`         | Shared test doubles and fixtures      |
 

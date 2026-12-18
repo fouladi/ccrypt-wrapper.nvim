@@ -2,7 +2,7 @@
 
 local h = require("helpers")
 
-local COMMANDS = { "Encrypt", "Decrypt", "EncryptFile", "DecryptFile", "Keychange", "KeychangeFile" }
+local COMMANDS = { "Encrypt", "Decrypt", "EncryptFile", "DecryptFile", "Keychange", "KeychangeFile", "Unixcrypt" }
 
 h.run_test("setup defines all user commands", function()
     local defined = vim.api.nvim_get_commands({})

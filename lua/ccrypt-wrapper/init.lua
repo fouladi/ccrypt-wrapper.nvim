@@ -208,37 +208,55 @@ M.encrypt_buffer = function()
     notify("Buffer encrypted. Write it to save the encrypted content.")
 end
 
--- Decrypt the content of the current buffer in place.
-M.decrypt_buffer = function()
+-- Decrypt the content of the current buffer in place with the given ccrypt
+-- mode. action: used in the error messages (e.g. "Decryption").
+-- The undo history is kept so the ciphertext can be restored with `u`.
+local function decrypt_buffer_with_mode(mode, action, success_msg)
     if not check_requirements() then
         return
     end
     local buf = vim.api.nvim_get_current_buf()
     if not vim.bo[buf].modifiable then
-        err("Decryption aborted: Buffer is not modifiable.")
+        err(action .. " aborted: Buffer is not modifiable.")
         return
     end
 
     local data = get_buffer_bytes(buf)
     if data == "" then
-        err("Decryption aborted: Buffer is empty.")
+        err(action .. " aborted: Buffer is empty.")
         return
     end
 
     local password = ask_password("Enter decryption password: ")
     if not password then
-        err("Decryption aborted: No password provided.")
+        err(action .. " aborted: No password provided.")
         return
     end
 
-    local result = run_ccrypt({ "-d" }, password, data)
+    local result = run_ccrypt({ mode }, password, data)
     if result.code ~= 0 then
-        err("Decryption failed: " .. ccrypt_error(result))
+        err(action .. " failed: " .. ccrypt_error(result))
         return
     end
 
     set_buffer_bytes(buf, result.stdout or "", false, false)
-    notify("Buffer decrypted.")
+    notify(success_msg)
+end
+
+-- Decrypt the content of the current buffer in place.
+M.decrypt_buffer = function()
+    decrypt_buffer_with_mode("-d", "Decryption", "Buffer decrypted.")
+end
+
+-- Decrypt buffer content encrypted with the old Unix crypt(1) tool in place
+-- (`ccrypt --unixcrypt`). That format has no key check, so a wrong password
+-- yields garbage instead of an error; the user can restore it with `u`.
+M.unixcrypt_buffer = function()
+    decrypt_buffer_with_mode(
+        "-u",
+        "Unix crypt decryption",
+        "Buffer decrypted (unix crypt). The password cannot be verified: if the text is garbled, undo with u."
+    )
 end
 
 -- Change the key of the encrypted content of the current buffer in place.
@@ -437,6 +455,7 @@ M.setup = function(_)
     cmd("DecryptFile", M.decrypt_file, { desc = "Decrypt the current .cpt file with ccrypt" })
     cmd("Keychange", M.keychange_buffer, { desc = "Change the key of the encrypted buffer content with ccrypt" })
     cmd("KeychangeFile", M.keychange_file, { desc = "Change the key of the current .cpt file with ccrypt" })
+    cmd("Unixcrypt", M.unixcrypt_buffer, { desc = "Decrypt old Unix crypt(1) buffer content with ccrypt" })
 end
 
 return M
